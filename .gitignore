@@ -1,0 +1,27 @@
+# run outputs
+outputs/
+work/
+*.log
+
+# never commit real imaging, tables or weights
+*.dcm
+*_PHI.csv
+weights/
+*.hdf5
+*.h5
+*.pth
+*.pt
+*.ckpt
+# NIfTI is ignored everywhere except the small fake phantom
+*.nii
+*.nii.gz
+!data/fake/*.nii.gz
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.ipynb_checkpoints/

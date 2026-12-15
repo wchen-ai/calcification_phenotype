@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "calcification_phenotype"
+version = "0.1.0"
+description = "CT -> TotalSegmentator -> CAC / AVC / TAC calcium scores -> survival analysis"
+requires-python = ">=3.9"
+dependencies = ["numpy", "scipy", "pandas", "nibabel", "SimpleITK", "scikit-image", "scikit-learn",
+                "lifelines", "joblib", "matplotlib", "PyYAML"]
+
+[project.optional-dependencies]
+segmentation = ["TotalSegmentator>=2.0"]
+test = ["pytest"]
+
+[project.scripts]
+calcification-phenotype = "calcification_phenotype.cli:main"
+
+[tool.setuptools]
+packages = ["calcification_phenotype"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

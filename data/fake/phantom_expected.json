@@ -1,0 +1,51 @@
+{
+ "blobs": {
+  "CAC_1": {
+   "centre_vox": [
+    73,
+    62,
+    26
+   ],
+   "label": 1
+  },
+  "CAC_2": {
+   "centre_vox": [
+    52,
+    79,
+    26
+   ],
+   "label": 1
+  },
+  "AVC": {
+   "centre_vox": [
+    54,
+    58,
+    40
+   ],
+   "label": 4
+  },
+  "TAC_A": {
+   "centre_vox": [
+    49,
+    54,
+    84
+   ],
+   "label": 2
+  },
+  "TAC_D": {
+   "centre_vox": [
+    44,
+    30,
+    30
+   ],
+   "label": 3
+  }
+ },
+ "rib_label_92_must_be": 0,
+ "labels": {
+  "1": "CAC",
+  "2": "TAC-A",
+  "3": "TAC-D",
+  "4": "AVC"
+ }
+}

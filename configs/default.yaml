@@ -1,0 +1,66 @@
+# calcification_phenotype default configuration.
+# Every key can be overridden by a user YAML passed with --config (merged on top of this file).
+
+segmentation:
+  totalsegmentator_bin: TotalSegmentator   # executable on PATH (pip install TotalSegmentator)
+  task: total
+  device: gpu                              # gpu | cpu | mps
+  extra_args: ["--ml"]                     # one multi-label NIfTI output
+  iso_mm: 1.0                              # CT is resampled to this isotropic grid before calcium extraction
+
+# TotalSegmentator "total" task (v2) label ids used by the pipeline
+labels:
+  heart: 51
+  aorta: 52
+  subclavian_artery_left: 56
+  bone: [92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111,
+         112, 113, 114, 115, 116, 117]      # ribs, sternum, costal cartilages (excluded from calcium)
+
+calcium:
+  hu_threshold: 130.0          # calcium = HU >= 130
+  grow_mm: 3.0                 # seeds grow inside the calcium mask, leashed to <= 3 mm from a seed
+  min_component_voxels: 3      # drop grown 26-connected components smaller than this
+  contrast_lumen_hu: 150.0     # aorta-lumen median HU >= this -> contrast suspected -> no growing
+  heart_dilate_vox: 11         # CAC must lie inside dilate(heart, 11) and outside the aorta
+  aorta_seed_dilate_vox: 2     # aortic calcium seeds = calcium within this many voxels of the aorta mask
+  bone_dilate_vox: 1
+  # CAC seed model:
+  #   threshold : MOCK. CAC seed = HU >= threshold inside a coronary-region mask (if given), else inside
+  #               dilate(heart) minus the aortic seed zone. For tests / the fake phantom only.
+  #   command   : an external CAC segmentation model (e.g. a DeepCAC-style network). The command template
+  #               must write a binary seed mask on the same grid as {ct}. Placeholders: {ct} {ts} {out} {weights}
+  cac_model: threshold
+  cac_model_command: null      # e.g. "python /path/to/cac_seed.py {ct} {ts} {out} {weights}"
+  cac_model_weights: null      # path to the CAC model weights (NOT distributed with this repository)
+
+territories:
+  avc_mm: 20.0                 # AVC = aortic calcium within 20 mm arc length of the valve
+  lsa_min_voxels: 30           # left-subclavian mask smaller than this -> arch-apex fallback
+  lsa_max_dist_mm: 15.0        # left-subclavian farther than this from the aortic centerline -> fallback
+  spline_smooth: 8.0           # centerline smoothing factor (s = n_points * spline_smooth)
+
+survival:
+  horizon_mo: 60               # all endpoints are evaluated within 60 months
+  mace_censor_before_death_mo: 6   # MACE = 0 and death = 1 -> MACE censored 6 months before death
+  age_max_exclusive: 80        # keep age < 80 (null = keep all ages)
+  ridge_lambda: 1.0            # Cox penalizer and logistic L2 strength (same for every model)
+  n_boot_ci: 1000              # bootstraps for C-index / AUROC 95% CI
+  n_boot_paired: 2000          # paired bootstraps vs the Age+Sex model (stars)
+  n_boot_or: 500               # training bootstraps for the OR 95% CI
+  seed: 12345
+  n_jobs: 4
+  endpoints: [MACE, Death, Composite]
+  # Agatston category cut-offs (lower, upper): codes 0 (< 1), 1 [1, lower), 2 [lower, upper), 3 >= upper
+  cutoffs:
+    cac: [100, 300]
+    avc: [100, 300]
+    tac: [500, 2500]
+    taca: [150, 700]
+    tacd: [250, 1500]
+  age_groups: [60, 70]         # < 60 / 60-70 / >= 70
+  tac_segment_followup: true   # also fit TAC-A / TAC-D / TAC-A+TAC-D versions of the TAC models (MACE)
+  prevent: true                # PREVENT model family when the cohort has a prevent_10y column (percent)
+
+km:
+  step_mo: 3                   # follow-up rounded up to 3-month steps
+  ylim: [0.4, 1.0]

@@ -1,0 +1,2 @@
+id,ct,ts,coronary_region
+PHANTOM01,phantom_ct.nii.gz,phantom_ts.nii.gz,phantom_coronary_region.nii.gz
