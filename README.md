@@ -1,6 +1,8 @@
-# calcification_phenotype
+# Cardiovascular Calcification Phenotyping on Chest CT
 
-Research pipeline for cardiovascular calcium phenotyping on chest CT and its association with outcomes:
+This repository contains the image-processing and statistical analysis code accompanying the submitted manuscript.
+The pipeline quantifies cardiovascular calcification phenotypes on chest CT and evaluates their associations with
+clinical outcomes.
 
 ```
 CT (DICOM or NIfTI)
@@ -13,7 +15,7 @@ CT (DICOM or NIfTI)
   -> survival analysis: Cox / logistic (ridge), C-index / AUROC with bootstrap CIs, Kaplan-Meier by category
 ```
 
-A small **fake** dataset (synthetic phantom CT + synthetic cohort, fixed seed) is included so the whole
+A small **synthetic** dataset (synthetic phantom CT + synthetic cohort, fixed seed) is included so the whole
 pipeline can be run and tested without any patient data, GPU, TotalSegmentator or CAC-model weights.
 The trained **SwinUNETR aortic / aortic-valve calcium model** (weights, inference and training code, training
 recipe) is included; see [`MODEL_CARD.md`](MODEL_CARD.md).
@@ -22,25 +24,26 @@ recipe) is included; see [`MODEL_CARD.md`](MODEL_CARD.md).
 
 ```bash
 pip install -r requirements.txt          # Python >= 3.9
-# optional, only for real CTs:
-pip install TotalSegmentator             # downloads its own weights on first run
-pip install torch "monai>=1.5"           # SwinUNETR aortic / aortic-valve calcium model (configs/paper.yaml)
+# Optional: automated anatomical segmentation
+pip install TotalSegmentator             # downloads weights on first use
+# Optional: SwinUNETR inference and training
+pip install torch "monai>=1.5"
 ```
 
 Run the commands from the repository root (or `pip install -e .`): the model weights are read from `model_weights/`.
 
-## Quickstart on the fake data
+## Quickstart with synthetic data
 
 Run from the repository root (no installation of the package needed):
 
 ```bash
-# 1. (re)generate the fake dataset in data/fake/ (fixed seed)
+# 1. (re)generate the synthetic dataset in data/fake/ (fixed seed)
 python scripts/make_fake_data.py
 
-# 2. phantom CT -> calcium -> territories -> scores (uses the pre-made fake TotalSegmentator mask)
+# 2. phantom CT -> calcium -> territories -> scores (uses the pre-made simulated anatomical segmentation mask)
 python -m calcification_phenotype.cli batch --manifest data/fake/phantom_manifest.csv --out-dir outputs/phantom --no-ts
 
-# 3. survival tables on the fake cohort, reduced bootstrap counts (~1 min on 4 cores)
+# 3. survival tables on the synthetic cohort, reduced bootstrap counts (~1 min on 4 cores)
 python -m calcification_phenotype.cli survival --cohort data/fake/cohort.csv --out-dir outputs/survival --n-boot 200 --n-boot-paired 200 --n-boot-or 50
 
 # 4. Kaplan-Meier figure by calcium category
@@ -66,7 +69,9 @@ Full bootstrap counts (1,000 / 2,000 / 500, the defaults) take roughly 10x longe
 
 ## Running on real CTs
 
-Use `--config configs/paper.yaml` for the settings of the paper (SwinUNETR aortic model, AVC = 0-20 mm).
+Use `--config configs/paper.yaml` to enable the SwinUNETR aortic model and the 20-mm AVC territory definition used
+in the manuscript. Reproducing the manuscript's CAC quantification additionally requires the external DeepCAC model or
+precomputed DeepCAC seed masks (see Model weights).
 
 ```bash
 # one CT, TotalSegmentator run by the pipeline (GPU recommended)
@@ -104,14 +109,14 @@ tac_agatston` (= A + D) and the matching `_mm3`, `_ag_voxel`, `_mass` columns, `
   ```
   The command must write a binary CAC seed mask on the grid of `{ct}` (1 mm iso). Alternatively pass a pre-computed
   seed mask with `--cac-seed`. The default `cac_model: threshold` is a **mock** (HU >= 130 inside a coronary-region
-  mask, or inside the dilated heart minus the aortic zone) intended for the fake phantom and tests only.
+  mask, or inside the dilated heart minus the aortic zone) intended for the synthetic CT phantom and tests only.
 
 ## Method details
 
 **Aortic seed model** (`aortic_model.py`, `configs/paper.yaml`): SwinUNETR on a 5-channel input (CT, CT calcium window,
 heart, aortic root = aorta within 30 mm of the valve, thoracic aortic body down to T12) inside dilate(heart + aorta, 11),
 64^3 tiles, sigmoid > 0.5, per-slice components <= 3 pixels removed; AC | AVC = aortic seeds. Details in `MODEL_CARD.md`.
-Without the model (`aortic_model: proximity`, the default for the fake data) the aortic seeds are calcium within 2 voxels
+Without the model (`aortic_model: proximity`, the default for the synthetic data) the aortic seeds are calcium within 2 voxels
 of the aorta mask.
 
 **Calcium** (`calcium.py`, on the 1 mm iso grid): calcium = HU >= 130, minus dilated ribs / sternum / costal cartilage;
@@ -125,7 +130,7 @@ AVC <= 20 mm (aortic valve / root; the 30 mm root above is only a model input ch
 TotalSegmentator left subclavian artery; fallback = arch apex, `territory_method = apex_fallback`); TAC-D beyond.
 
 **Scores** (`scoring.py`): lesions = 2D 8-connected components per axial slice, components <= 3 px dropped.
-Classic Agatston = sum of area x voxel volume / 3 x w(peak HU), w = 1 / 2 / 3 / 4 for 130 / 200 / 300 / 400 HU
+Classic Agatston = sum of lesion pixel count × voxel volume / 3 mm × w(peak HU), w = 1 / 2 / 3 / 4 for 130 / 200 / 300 / 400 HU
 ("/ 3" = 3 mm slice equivalent on a 1 mm grid); also voxel-weighted Agatston, mass and volume.
 
 **Survival** (`survival.py`, `km.py`):
@@ -165,13 +170,13 @@ configs/paper.yaml         settings of the paper (SwinUNETR aortic model)
 model_weights/             SwinUNETR AC / AVC weights in < 50 MB parts + SHA256SUMS
 training/                  train_swinunetr_acavc.py (training recipe of the released weights)
 MODEL_CARD.md              model architecture, inputs, training data and hyper-parameters
-scripts/make_fake_data.py  fake phantom + fake cohort (fixed seed)
-data/fake/                 the generated fake data (synthetic; no patient information)
+scripts/make_fake_data.py  synthetic CT phantom + synthetic cohort (fixed seed)
+data/fake/                 the generated synthetic data (no patient information)
 tests/                     pytest suite (phantom labels, scoring, survival design, end-to-end tables, KM, SwinUNETR weights /
                            inference / training smoke run)
 ```
 
-## Fake data
+## Synthetic data
 
 `data/fake/` is entirely synthetic. The phantom is a 96 x 96 x 96, 1 mm volume with a heart ellipsoid, an aorta with
 an arch and a left-subclavian branch, a rib touching the descending aorta (must not be called calcium), a
