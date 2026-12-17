@@ -1,0 +1,10 @@
+# Settings used for the paper, merged over configs/default.yaml:  --config configs/paper.yaml
+calcium:
+  aortic_model: swinunetr      # trained SwinUNETR AC / AVC seed model (model_weights/, MODEL_CARD.md)
+  # The paper's CAC seeds came from the published, pretrained DeepCAC model (not redistributed here). Plug it in with
+  #   cac_model: command
+  #   cac_model_command: "python /path/to/deepcac_seed.py {ct} {ts} {out} {weights}"
+  #   cac_model_weights: /path/to/deepcac_weights.hdf5
+  # or pass pre-computed CAC seed masks (--cac-seed / manifest column cac_seed).
+territories:
+  avc_mm: 20.0                 # AVC = aortic calcium within 20 mm arc length of the aortic valve

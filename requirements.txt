@@ -12,3 +12,6 @@ PyYAML>=6.0
 pytest>=7.0
 # Segmentation (not needed for the tests / fake data; downloads its own weights on first run):
 # TotalSegmentator>=2.0
+# SwinUNETR aortic / aortic-valve calcium model (configs/paper.yaml, training/):
+# torch>=2.1
+# monai>=1.5

@@ -12,6 +12,7 @@ dependencies = ["numpy", "scipy", "pandas", "nibabel", "SimpleITK", "scikit-imag
 
 [project.optional-dependencies]
 segmentation = ["TotalSegmentator>=2.0"]
+model = ["torch>=2.1", "monai>=1.5"]
 test = ["pytest"]
 
 [project.scripts]

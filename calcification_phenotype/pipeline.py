@@ -1,9 +1,10 @@
-"""One CT end to end: (DICOM ->) NIfTI -> TotalSegmentator -> 1 mm iso -> calcium -> territories -> scores."""
+"""One CT end to end: (DICOM ->) NIfTI -> TotalSegmentator -> 1 mm iso -> seed models -> calcium -> territories -> scores."""
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
+import nibabel as nib
 import numpy as np
 import pandas as pd
 
@@ -45,12 +46,27 @@ def run_case(case_id: str, ct, out_dir, cfg: dict, ts=None, coronary_region=None
     else:
         raise ValueError(f"unknown calcium.cac_model {cfg['calcium']['cac_model']!r}")
 
-    calcseg, cinfo = calcium.extract_calcium(ct_arr, ts_arr, zooms, seed, cfg)
+    am = cfg["calcium"]["aortic_model"]
+    aortic_seed, ainfo = None, {"aortic_model": am}
+    if am == "swinunetr":
+        from . import aortic_model
+        stored_affine = nib.load(str(staged["ct"])).affine       # voxel order of the 1 mm CT on disk (as trained)
+        ac, avc, parts = aortic_model.predict_acavc(ct_arr, ts_arr, ct_img.affine, cfg, stored_affine=stored_affine)
+        aortic_seed = ac | avc
+        qc = parts.copy()                       # QC map: 1 root / 2 body input channels, 3 AC seed, 4 AVC seed
+        qc[ac] = 3
+        qc[avc] = 4
+        calcium.save_like(qc, ct_img, work / "aortic_model_qc.nii.gz")
+        ainfo.update(ac_seed_vox=int(ac.sum()), avc_seed_vox=int(avc.sum()))
+    elif am != "proximity":
+        raise ValueError(f"unknown calcium.aortic_model {am!r}")
+
+    calcseg, cinfo = calcium.extract_calcium(ct_arr, ts_arr, zooms, seed, cfg, aortic_seed=aortic_seed)
     labels, tinfo = territories.split_territories(calcseg, ts_arr, ct_img.affine, cfg)
     scores = scoring.score_labels(ct_arr, labels, float(np.prod(zooms)))
     lab_path = calcium.save_like(labels, ct_img, out_dir / f"{case_id}_labels.nii.gz")
     row = {"id": case_id, "status": "ok", **scores, "cac_class": scoring.cac_class(scores["cac_agatston"]),
-           **cinfo, **tinfo, "voxel_mm3": round(float(np.prod(zooms)), 4), "labels_file": lab_path.name}
+           **ainfo, **cinfo, **tinfo, "voxel_mm3": round(float(np.prod(zooms)), 4), "labels_file": lab_path.name}
     (out_dir / f"{case_id}_calcium.json").write_text(json.dumps(row, indent=1, default=float))
     return row
 

@@ -3,6 +3,5 @@ message: "If you use this software, please cite it as below (placeholder — to 
 title: "calcification_phenotype: CT calcium phenotyping (CAC, AVC, ascending / descending TAC) and survival analysis"
 version: 0.1.0
 authors:
-  - name: "TBD"
-repository-code: "https://github.com/wchen-ai/calcification_phenotype"
+  - name: "Anonymous Authors"
 license: "MIT"

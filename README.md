@@ -5,7 +5,8 @@ Research pipeline for cardiovascular calcium phenotyping on chest CT and its ass
 ```
 CT (DICOM or NIfTI)
   -> TotalSegmentator (task "total": heart, aorta, left subclavian artery, ribs)
-  -> calcium extraction (HU >= 130; CAC seed model; 3 mm leashed growth; rib / contrast guards)
+  -> seed models: CAC = DeepCAC-style CAC network (external) | aortic AC + AVC = SwinUNETR (weights included)
+  -> calcium extraction (HU >= 130; seeds; 3 mm leashed growth; rib / contrast guards)
   -> aortic territories by arc length along the aortic centerline:
        AVC 0-20 mm from the valve | TAC-A 20 mm -> left-subclavian takeoff | TAC-D beyond
   -> scores per territory: classic Agatston (peak-HU weight), voxel-weighted Agatston, mass, volume
@@ -14,6 +15,8 @@ CT (DICOM or NIfTI)
 
 A small **fake** dataset (synthetic phantom CT + synthetic cohort, fixed seed) is included so the whole
 pipeline can be run and tested without any patient data, GPU, TotalSegmentator or CAC-model weights.
+The trained **SwinUNETR aortic / aortic-valve calcium model** (weights, inference and training code, training
+recipe) is included; see [`MODEL_CARD.md`](MODEL_CARD.md).
 
 ## Install
 
@@ -21,7 +24,10 @@ pipeline can be run and tested without any patient data, GPU, TotalSegmentator o
 pip install -r requirements.txt          # Python >= 3.9
 # optional, only for real CTs:
 pip install TotalSegmentator             # downloads its own weights on first run
+pip install torch "monai>=1.5"           # SwinUNETR aortic / aortic-valve calcium model (configs/paper.yaml)
 ```
+
+Run the commands from the repository root (or `pip install -e .`): the model weights are read from `model_weights/`.
 
 ## Quickstart on the fake data
 
@@ -40,21 +46,31 @@ python -m calcification_phenotype.cli survival --cohort data/fake/cohort.csv --o
 # 4. Kaplan-Meier figure by calcium category
 python -m calcification_phenotype.cli km --cohort data/fake/cohort.csv --out outputs/km/km_by_calcium.png
 
-# 5. tests
+# 5. assemble + SHA-256-check the SwinUNETR weights from model_weights/*.part* (also done automatically on first use)
+python -m calcification_phenotype.cli weights
+
+# 6. the phantom again with the trained SwinUNETR aortic model (CPU is fine, ~10 s)
+python -m calcification_phenotype.cli batch --manifest data/fake/phantom_manifest.csv --out-dir outputs/phantom_swin --no-ts --aortic-model swinunetr
+
+# 7. tests
 python -m pytest -q tests
 ```
 
 Expected: step 2 prints one row with `status ok`, CAC / AVC / TAC-A / TAC-D Agatston > 0 and
 `territory_method lsa_junction`; step 3 writes `outputs/survival/Table_5_*.csv`, `Table_5_followup_*.csv`,
-`Table_6_PREVENT_*.csv`; step 4 writes `outputs/km/km_by_calcium.png`; step 5 reports 14 passed.
+`Table_6_PREVENT_*.csv`; step 4 writes `outputs/km/km_by_calcium.png`; step 5 prints `sha256 7f22061a...  OK`;
+step 6 prints `status ok` (the synthetic phantom is not real anatomy, so its aortic scores are not meaningful);
+step 7 reports 24 passed (21 passed + 3 skipped without torch / monai).
 Full bootstrap counts (1,000 / 2,000 / 500, the defaults) take roughly 10x longer than step 3.
 `outputs/` is git-ignored.
 
 ## Running on real CTs
 
+Use `--config configs/paper.yaml` for the settings of the paper (SwinUNETR aortic model, AVC = 0-20 mm).
+
 ```bash
 # one CT, TotalSegmentator run by the pipeline (GPU recommended)
-python -m calcification_phenotype.cli calcium --ct CT.nii.gz --id CASE01 --out-dir out/
+python -m calcification_phenotype.cli calcium --ct CT.nii.gz --id CASE01 --out-dir out/ --config configs/paper.yaml
 # DICOM series directory instead of NIfTI
 python -m calcification_phenotype.cli calcium --ct /path/to/dicom_series/ --id CASE01 --out-dir out/
 # re-use an existing TotalSegmentator multi-label output on the CT grid
@@ -67,12 +83,19 @@ Outputs per CT: `<id>_labels.nii.gz` (1 mm isotropic, RAS-canonical; **1 = CAC, 
 `<id>_calcium.json`; per batch: `calcium_table.csv` with `cac_agatston, avc_agatston, taca_agatston, tacd_agatston,
 tac_agatston` (= A + D) and the matching `_mm3`, `_ag_voxel`, `_mass` columns, `contrast_native`, `territory_method`.
 
-### Model weights (not included)
+### Model weights
 
+* **SwinUNETR aortic / aortic-valve calcium model (included).** `model_weights/swinunetr_acavc_v1.pth.part00`-`part05`
+  (< 50 MB each because of the GitHub file-size limit) are concatenated into `model_weights/swinunetr_acavc_v1.pth` and
+  checked against `model_weights/SHA256SUMS` on first use (`python -m calcification_phenotype.cli weights`). Enable it with
+  `calcium.aortic_model: swinunetr` (`configs/paper.yaml`) or `--aortic-model swinunetr`. Architecture, inputs,
+  training data, augmentation, loss, optimiser, learning rate, epochs, batch size and number of models trained are in
+  [`MODEL_CARD.md`](MODEL_CARD.md). Training code: `training/train_swinunetr_acavc.py`.
+  Per CT it also writes `work/<id>/aortic_model_qc.nii.gz` (1 root / 2 body input channels, 3 AC seed, 4 AVC seed).
 * **TotalSegmentator** downloads its weights automatically on first use (see its documentation for licence terms).
-* **CAC model.** Production CAC seeds come from a DeepCAC-style coronary calcium network followed by the
-  post-processing in `calcium.py`. Its code and weights are **not** distributed here. Plug it in through
-  `configs/default.yaml`:
+* **CAC model (not included).** The paper's CAC seeds come from the published, pretrained DeepCAC network followed by
+  the post-processing in `calcium.py`; its code and weights are available from its authors and are **not**
+  redistributed here. Plug it in through the config:
   ```yaml
   calcium:
     cac_model: command
@@ -85,14 +108,20 @@ tac_agatston` (= A + D) and the matching `_mm3`, `_ag_voxel`, `_mass` columns, `
 
 ## Method details
 
+**Aortic seed model** (`aortic_model.py`, `configs/paper.yaml`): SwinUNETR on a 5-channel input (CT, CT calcium window,
+heart, aortic root = aorta within 30 mm of the valve, thoracic aortic body down to T12) inside dilate(heart + aorta, 11),
+64^3 tiles, sigmoid > 0.5, per-slice components <= 3 pixels removed; AC | AVC = aortic seeds. Details in `MODEL_CARD.md`.
+Without the model (`aortic_model: proximity`, the default for the fake data) the aortic seeds are calcium within 2 voxels
+of the aorta mask.
+
 **Calcium** (`calcium.py`, on the 1 mm iso grid): calcium = HU >= 130, minus dilated ribs / sternum / costal cartilage;
-CAC seeds = CAC model mask; aortic seeds = calcium within 2 voxels of the aorta mask. Seeds grow inside the calcium
+CAC seeds = CAC model mask; aortic seeds = SwinUNETR AC | AVC (or proximity seeds, above). Seeds grow inside the calcium
 mask (26-connected, leashed to <= 3 mm), components < 3 voxels are dropped, and growth is disabled when the aortic
 lumen median is >= 150 HU (contrast suspected). CAC = grown CAC inside dilate(heart, 11) and outside the aorta.
 
 **Territories** (`territories.py`): aorta skeleton -> longest path -> smoothing spline. The valve is the centerline
 point nearest the heart centroid. Each aortic calcium voxel takes the arc length of its nearest centerline point:
-AVC <= 20 mm; TAC-A up to the arc length of the left-subclavian takeoff (nearest centerline point to the
+AVC <= 20 mm (aortic valve / root; the 30 mm root above is only a model input channel); TAC-A up to the arc length of the left-subclavian takeoff (nearest centerline point to the
 TotalSegmentator left subclavian artery; fallback = arch apex, `territory_method = apex_fallback`); TAC-D beyond.
 
 **Scores** (`scoring.py`): lesions = 2D 8-connected components per axial slice, components <= 3 px dropped.
@@ -130,11 +159,16 @@ Classic Agatston = sum of area x voxel volume / 3 x w(peak HU), w = 1 / 2 / 3 / 
 ## Repository layout
 
 ```
-calcification_phenotype/   segment.py  calcium.py  territories.py  scoring.py  pipeline.py  survival.py  km.py  cli.py  config.py
+calcification_phenotype/   segment.py  aortic_model.py  calcium.py  territories.py  scoring.py  pipeline.py  survival.py  km.py  cli.py  config.py
 configs/default.yaml       every threshold, cut-off and bootstrap count
+configs/paper.yaml         settings of the paper (SwinUNETR aortic model)
+model_weights/             SwinUNETR AC / AVC weights in < 50 MB parts + SHA256SUMS
+training/                  train_swinunetr_acavc.py (training recipe of the released weights)
+MODEL_CARD.md              model architecture, inputs, training data and hyper-parameters
 scripts/make_fake_data.py  fake phantom + fake cohort (fixed seed)
 data/fake/                 the generated fake data (synthetic; no patient information)
-tests/                     pytest suite (phantom labels, scoring, survival design, end-to-end tables, KM)
+tests/                     pytest suite (phantom labels, scoring, survival design, end-to-end tables, KM, SwinUNETR weights /
+                           inference / training smoke run)
 ```
 
 ## Fake data

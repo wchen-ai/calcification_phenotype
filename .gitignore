@@ -1,12 +1,14 @@
 # run outputs
 outputs/
 work/
+runs/
 *.log
 
 # never commit real imaging, tables or weights
 *.dcm
 *_PHI.csv
 weights/
+# the SwinUNETR weights are committed only as model_weights/*.part* (assembled .pth stays ignored)
 *.hdf5
 *.h5
 *.pth

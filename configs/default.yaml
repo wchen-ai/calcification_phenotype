@@ -13,6 +13,7 @@ labels:
   heart: 51
   aorta: 52
   subclavian_artery_left: 56
+  vertebrae_T12: 32            # inferior edge of T12 ends the thoracic aortic body channel of the aortic model
   bone: [92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111,
          112, 113, 114, 115, 116, 117]      # ribs, sternum, costal cartilages (excluded from calcium)
 
@@ -22,7 +23,7 @@ calcium:
   min_component_voxels: 3      # drop grown 26-connected components smaller than this
   contrast_lumen_hu: 150.0     # aorta-lumen median HU >= this -> contrast suspected -> no growing
   heart_dilate_vox: 11         # CAC must lie inside dilate(heart, 11) and outside the aorta
-  aorta_seed_dilate_vox: 2     # aortic calcium seeds = calcium within this many voxels of the aorta mask
+  aorta_seed_dilate_vox: 2     # proximity mode: aortic seeds = calcium within this many voxels of the aorta mask
   bone_dilate_vox: 1
   # CAC seed model:
   #   threshold : MOCK. CAC seed = HU >= threshold inside a coronary-region mask (if given), else inside
@@ -32,6 +33,17 @@ calcium:
   cac_model: threshold
   cac_model_command: null      # e.g. "python /path/to/cac_seed.py {ct} {ts} {out} {weights}"
   cac_model_weights: null      # path to the CAC model weights (NOT distributed with this repository)
+  # Aortic (TAC + AVC) seed model:
+  #   swinunetr : the trained SwinUNETR AC / AVC model in model_weights/ (the model used in the paper; needs torch +
+  #               monai). See MODEL_CARD.md. configs/paper.yaml switches it on.
+  #   proximity : no model; aortic seeds = calcium within aorta_seed_dilate_vox of the aorta mask (fake phantom / tests)
+  aortic_model: proximity
+  aortic_model_weights: model_weights/swinunetr_acavc_v1.pth   # relative to the repo root; assembled from the parts
+  aortic_model_device: auto    # auto | cpu | cuda | cuda:N
+  aortic_model_threshold: 0.5  # sigmoid threshold
+  aortic_model_drop_px: 3      # drop per-slice 8-connected model components with <= this many pixels
+  aortic_root_input_mm: 30.0   # model input channel "root" = aorta within 30 mm arc length of the valve (as trained).
+                               # NOT the AVC territory, which is territories.avc_mm (20 mm)
 
 territories:
   avc_mm: 20.0                 # AVC = aortic calcium within 20 mm arc length of the valve

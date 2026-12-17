@@ -5,7 +5,8 @@ All arrays are in nibabel RAS-canonical voxel order (x, y, z); z (axis 2) is the
 Steps
   1  calc      = CT >= 130 HU
   2  growable  = calc & ~dilate(bone, 1)                                (rib / sternum clean)
-  3  seeds     = model seed & growable                                  (CAC: CAC model; aortic: calc near the aorta)
+  3  seeds     = model seed & growable                                  (CAC: CAC model; aortic: SwinUNETR AC/AVC
+                                                                         model, or calc near the aorta = proximity)
   4  grow      = 26-connected component of growable containing a seed, leashed to <= 3 mm of a seed
   5  KMIN      = drop grown 26-connected components < 3 voxels
   6  contrast  = aorta-lumen median HU >= 150 (contrast suspected) -> no growing (grown = seeds)
@@ -54,8 +55,12 @@ def cac_seed_command(ct_path, ts_path, out_path, cfg: dict) -> np.ndarray:
     return np.asarray(load_canonical(out_path).dataobj) > 0
 
 
-def extract_calcium(ct: np.ndarray, ts: np.ndarray, zooms, cac_seed: np.ndarray, cfg: dict):
-    """-> (calcseg uint8 array: 1 CAC, 2 aortic calcium; info dict)."""
+def extract_calcium(ct: np.ndarray, ts: np.ndarray, zooms, cac_seed: np.ndarray, cfg: dict,
+                    aortic_seed: np.ndarray | None = None):
+    """-> (calcseg uint8 array: 1 CAC, 2 aortic calcium; info dict).
+
+    aortic_seed: AC | AVC mask of the SwinUNETR model (aortic_model.predict_acavc). None -> proximity seeds
+    (calcium within aorta_seed_dilate_vox of the aorta mask)."""
     c, lab = cfg["calcium"], cfg["labels"]
     ts = ts.astype(np.int16)
     heart_full, aorta_full = ts == lab["heart"], ts == lab["aorta"]
@@ -77,8 +82,11 @@ def extract_calcium(ct: np.ndarray, ts: np.ndarray, zooms, cac_seed: np.ndarray,
     heart_d = binary_dilation(heart, CROSS, c["heart_dilate_vox"])
 
     s_cac = seedc & growable                                                              # 3
-    aortic_zone = binary_dilation(aorta, CROSS, c["aorta_seed_dilate_vox"]) if c["aorta_seed_dilate_vox"] else aorta
-    s_ao = aortic_zone & growable & ~s_cac
+    if aortic_seed is not None:
+        s_ao = aortic_seed[sl].astype(bool) & growable & ~s_cac
+    else:
+        aortic_zone = binary_dilation(aorta, CROSS, c["aorta_seed_dilate_vox"]) if c["aorta_seed_dilate_vox"] else aorta
+        s_ao = aortic_zone & growable & ~s_cac
 
     def grow(s):
         if (not native) or not s.any():
