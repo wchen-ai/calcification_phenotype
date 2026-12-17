@@ -69,6 +69,12 @@ assigned by arc length.
 |---|---|---|
 | model selection: 5-fold cross-validation of the candidate configurations in Supplementary Table S7 (1 rule-based method, not trained, plus 11 trained networks: DeepCAC U-Net variants, candidate injection, pooled detectors, and SwinUNETR, U-Net, DynUNet, SegResNetDS, UNETR and MedNeXt backbones on the same input) | 11 trained | 11 × 5 = 55 |
 | final model: the selected SwinUNETR recipe retrained on all 79 series | 1 | 1 |
+| exploratory runs outside the formal comparison: nnU-Net v2 `3d_fullres` baselines (two input set-ups, 5 + 3 folds), earlier U-Net pilots (12), single-target DeepCAC variants (AC 3 + AVC 5 folds), a pilot DeepCAC fine-tuning run (5 folds), a 1 : 1 loss-weight control (1 fold) | — | 34 |
+| **total** | | **90** |
+
+Only the final model's weights are distributed here. Training logs of all 90 runs, and the checkpoints that were
+retained, are available from the authors on request after de-anonymization. The retained checkpoints are the final
+model and the pilot DeepCAC fine-tuning run; the other cross-validation checkpoints were not kept.
 
 Selection: on the 5-fold cross-validation results (Supplementary Table S8), prioritising recall and volume-tier
 agreement (quadratic-weighted κ) for **both** AC and AVC.
